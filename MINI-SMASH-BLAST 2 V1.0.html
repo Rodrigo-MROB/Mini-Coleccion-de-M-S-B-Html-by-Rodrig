@@ -1,0 +1,297 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>MINI SMASH 2: ULTIMATE</title>
+    <style>
+        body { margin: 0; background: #000; color: white; font-family: 'Courier New', monospace; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; user-select: none; }
+        #game-container { position: relative; width: 800px; height: 600px; background: #1a1a2e; border: 4px solid #fff; }
+        canvas { display: block; }
+        .menu { position: absolute; inset: 0; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 10; text-align: center; }
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 15px; }
+        .char-card { padding: 10px; border: 2px solid #555; cursor: pointer; background: #222; font-size: 25px; border-radius: 5px; }
+        .char-card:hover { border-color: #ff4757; transform: scale(1.1); }
+        button { padding: 12px 20px; font-size: 16px; cursor: pointer; margin: 5px; background: #ff4757; color: white; border: none; border-radius: 5px; font-weight: bold; }
+        button:hover { background: #ff6b81; }
+        #stats, #timer-hud { position: absolute; top: 10px; width: 100%; display: flex; justify-content: space-between; padding: 0 30px; box-sizing: border-box; font-size: 24px; font-weight: bold; text-shadow: 2px 2px 0 #000; pointer-events: none; }
+        #stats { top: auto; bottom: 20px; }
+        .hidden { display: none !important; }
+        #pause-screen { position: absolute; inset: 0; background: rgba(0,0,0,0.7); display: flex; justify-content: center; align-items: center; font-size: 50px; color: yellow; z-index: 20; }
+    </style>
+</head>
+<body>
+<div id="game-container">
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    
+    <div id="main-menu" class="menu">
+        <h1 style="color:#ff4757; font-size:40px;">🔥 MINI SMASH 2: ULTIMATE 🔥</h1>
+        <button onclick="openCSS('story')">HISTORIA VS CPU 👑</button>
+        <button onclick="openCSS('vs_stock')">P1 VS P2 (VIDAS) 💀</button>
+        <button onclick="openCSS('vs_time')">P1 VS P2 (TIEMPO) ⏱️</button>
+        <p style="font-size: 14px; color: #aaa; margin-top: 15px;">
+            <b>P1:</b> Flechas | K (Golpe) | L (Especial)<br>
+            <b>P2:</b> WASD | T (Golpe) | Y (Especial)<br>
+            <i>Arriba/Abajo + Golpe para atacar en esa dirección. Tecla P para Pausa.</i>
+        </p>
+    </div>
+
+    <div id="css-menu" class="menu hidden">
+        <h2 id="css-title">SELECCIONA</h2>
+        <div class="grid" id="char-grid"></div>
+    </div>
+
+    <div id="result-menu" class="menu hidden">
+        <h1 id="result-text" style="color:yellow; font-size:40px;"></h1>
+        <button id="next-btn" class="hidden" onclick="nextStoryStage()">SIGUIENTE ETAPA</button>
+        <button onclick="resetToMenu()">MENU PRINCIPAL</button>
+    </div>
+
+    <div id="timer-hud" class="hidden"><div id="time-left" style="margin: 0 auto; color: white;">60</div></div>
+    
+    <div id="stats" class="hidden">
+        <div id="p1-hud" style="color: #ff4757;"><span id="p1-name"></span> <span id="p1-dmg"></span><br><span id="p1-stocks" style="font-size: 18px;"></span></div>
+        <div id="p2-hud" style="color: #2e86de; text-align: right;"><span id="p2-name"></span> <span id="p2-dmg"></span><br><span id="p2-stocks" style="font-size: 18px;"></span></div>
+    </div>
+
+    <div id="pause-screen" class="hidden">PAUSADO</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const chars = [
+    { id:0, name: 'Mario', color: '#f00', emoji: '🍄', spec: 'bounce' },
+    { id:1, name: 'DK', color: '#734d26', emoji: '🦍', spec: 'trap' },
+    { id:2, name: 'Link', color: '#2e7d32', emoji: '🗡️', spec: 'arrow' },
+    { id:3, name: 'Samus', color: '#ef6c00', emoji: '🚀', spec: 'charge' },
+    { id:4, name: 'Pikachu', color: '#fdd835', emoji: '⚡', spec: 'thunder' },
+    { id:5, name: 'Fox', color: '#9e9e9e', emoji: '🦊', spec: 'laser' },
+    { id:6, name: 'Luigi', color: '#4caf50', emoji: '🥬', spec: 'straight' },
+    { id:7, name: 'Ness', color: '#1565c0', emoji: '🧢', spec: 'homing' },
+    { id:8, name: 'Falcon', color: '#283593', emoji: '🦅', spec: 'punch' }
+];
+
+const platforms = [
+    {x: 150, y: 440, w: 500, h: 20, type: 'solid'}, 
+    {x: 220, y: 320, w: 100, h: 10, type: 'pass'},  
+    {x: 480, y: 320, w: 100, h: 10, type: 'pass'},  
+    {x: 350, y: 220, w: 100, h: 10, type: 'pass'}   
+];
+
+let gameMode = '', storyStage = 0, p1Sel = 0, p2Sel = 1, p1Choosing = true;
+let state = 'menu', paused = false;
+let projs = [], parts = [];
+let p1, p2, timer = 60, frameCount = 0;
+const keys = {};
+
+class Proj {
+    constructor(x, y, vx, vy, type, owner) {
+        this.x = x; this.y = y; this.vx = vx; this.vy = vy;
+        this.type = type; this.owner = owner;
+        this.life = 120; this.w = 15; this.h = 15; this.damage = 10;
+        if(type === 'trap') { this.emoji = '🍌'; this.vx=0; this.vy=0; this.life=300; }
+        if(type === 'bounce') { this.emoji = '🔥'; }
+        if(type === 'arrow') { this.emoji = '🏹'; this.damage=8; }
+        if(type === 'straight') { this.emoji = '🟢'; }
+        if(type === 'laser') { this.emoji = '💥'; this.vx *= 1.5; this.life=40; this.damage=4; }
+        if(type === 'charge') { this.emoji = '🔵'; this.w=25; this.h=25; }
+        if(type === 'homing') { this.emoji = '🌩️'; this.life=60; this.damage=12; }
+        if(type === 'thunder') { this.emoji = '⚡'; this.vx=0; this.vy=20; this.w=30; this.h=40; this.damage=15; }
+    }
+    update(opp) {
+        this.life--;
+        if(this.type === 'bounce') this.vy += 0.5;
+        if(this.type === 'homing') {
+            if(this.x < opp.x) this.vx += 0.5; else this.vx -= 0.5;
+            if(this.y < opp.y) this.vy += 0.5; else this.vy -= 0.5;
+            this.vx *= 0.9; this.vy *= 0.9;
+        }
+        this.x += this.vx; this.y += this.vy;
+        if(this.type === 'bounce' || this.type === 'trap') {
+            platforms.forEach(p => {
+                if(this.x > p.x && this.x < p.x+p.w && this.y+this.h > p.y && this.y+this.h < p.y+15 && this.vy >= 0) {
+                    this.y = p.y - this.h;
+                    if(this.type === 'bounce') this.vy = -7;
+                    if(this.type === 'trap') this.vy = 0;
+                }
+            });
+        }
+    }
+    draw() { ctx.font = "20px Arial"; ctx.fillText(this.emoji, this.x, this.y+15); }
+}
+
+class Player {
+    constructor(x, y, id, cIdx, isCPU) {
+        this.x = x; this.y = y; this.oldY = y;
+        this.id = id; this.char = chars[cIdx]; this.isCPU = isCPU;
+        this.w = 40; this.h = 40; this.vx = 0; this.vy = 0;
+        this.damage = 0; this.stocks = gameMode==='vs_time' ? Infinity : 3; this.kills = 0;
+        this.dir = id===1?1:-1; this.grounded = false;
+        this.atkCool = 0; this.specCool = 0; this.atkAct = 0; this.atkDirY = 0;
+        this.charging = 0;
+    }
+    update(opp) {
+        if(this.atkCool > 0) this.atkCool--;
+        if(this.specCool > 0) this.specCool--;
+        if(this.atkAct > 0) this.atkAct--;
+        if(this.isCPU) this.runAI(opp);
+        this.oldY = this.y;
+        this.vy += 0.8; this.vx *= 0.8;
+        if(this.specCool > 50 && this.char.spec === 'punch') { this.vx=0; this.vy=0; }
+        this.x += this.vx; this.y += this.vy;
+        this.grounded = false;
+        platforms.forEach(p => {
+            if(this.vy >= 0 && this.x+this.w > p.x && this.x < p.x+p.w) {
+                if(this.oldY+this.h <= p.y && this.y+this.h >= p.y) {
+                    let drop = this.id===1 ? keys['arrowdown'] : keys['s'];
+                    if(p.type === 'pass' && drop) return;
+                    this.y = p.y - this.h; this.vy = 0; this.grounded = true;
+                }
+            }
+        });
+        if(this.x < -100 || this.x > 900 || this.y > 650) this.die();
+    }
+    runAI(opp) {
+        let dx = opp.x - this.x, dy = opp.y - this.y;
+        if(this.x < 200 || this.x > 600) {
+            if(this.x < 300) { this.vx += 1; this.dir = 1; }
+            if(this.x > 500) { this.vx -= 1; this.dir = -1; }
+            if(this.y > 400 && Math.random()<0.1) this.vy = -16;
+            return;
+        }
+        if(dx > 50) { this.vx += 0.8; this.dir = 1; }
+        else if(dx < -50) { this.vx -= 0.8; this.dir = -1; }
+        if(this.grounded && dy < -50 && Math.random()<0.05) this.vy = -16;
+        if(Math.abs(dx) < 60 && Math.abs(dy) < 50 && Math.random()<0.15) this.attack(opp, 0);
+        else if(Math.random()<0.02) this.special(opp);
+    }
+    attack(opp, dirY) {
+        if(this.atkCool > 0) return;
+        this.atkCool = 12; this.atkAct = 5; this.atkDirY = dirY;
+        let hx = this.x + (dirY===0 ? (this.dir===1?this.w:-30) : 5);
+        let hy = this.y + (dirY===-1 ? -25 : (dirY===1 ? 30 : 10));
+        if(hx < opp.x+opp.w && hx+30 > opp.x && hy < opp.y+opp.h && hy+30 > opp.y) this.hitOpp(opp, 6);
+    }
+    special(opp) {
+        if(this.specCool > 0) return;
+        let t = this.char.spec;
+        if(t === 'punch') {
+            this.specCool = 60;
+            setTimeout(() => {
+                if(this.stocks > 0 || gameMode==='vs_time') {
+                    this.atkAct = 8; this.atkDirY = 0;
+                    let hx = this.x + (this.dir===1?this.w:-40);
+                    if(hx < opp.x+opp.w && hx+40 > opp.x && this.y < opp.y+opp.h && this.y+40 > opp.y) this.hitOpp(opp, 25);
+                }
+            }, 500);
+        } else if(t === 'thunder') {
+            this.specCool = 10;
+            projs.push(new Proj(this.x+5, -50, 0, 20, t, this.id));
+        } else {
+            this.specCool = t==='homing' ? 60 : 15;
+            let pvx = this.dir * (t==='arrow'?12 : t==='laser'?20 : 8);
+            let proj = new Proj(this.x+10, this.y+10, pvx, 0, t, this.id);
+            if(t==='charge') { proj.damage = 5 + this.charging; proj.w += this.charging; this.charging = 0; }
+            projs.push(proj);
+        }
+    }
+    hitOpp(opp, dmgBase) {
+        opp.damage += dmgBase;
+        let kb = 5 + (opp.damage * 0.15);
+        opp.vx = (opp.x > this.x ? 1 : -1) * kb;
+        opp.vy = this.atkDirY===-1 ? -kb*1.5 : (this.atkDirY===1 ? kb : -kb*0.5);
+        spawnParts(opp.x, opp.y, '#fff', 5);
+        updHUD();
+    }
+    die() {
+        if(gameMode !== 'vs_time') this.stocks--;
+        if(this.id===1) p2.kills++; else p1.kills++;
+        spawnParts(this.x, this.y, this.char.color, 30);
+        if(this.stocks > 0 || gameMode === 'vs_time') {
+            this.x = 400; this.y = 100; this.damage = 0; this.vx = 0; this.vy = 0;
+            updHUD();
+        } else endGame(this.id===1 ? p2.char.name : p1.char.name);
+    }
+    draw() {
+        if(this.stocks <= 0 && gameMode !== 'vs_time') return;
+        if(this.charging > 0) { ctx.fillStyle = `rgba(0,150,255, ${this.charging/50})`; ctx.beginPath(); ctx.arc(this.x+20, this.y+20, 25+this.charging, 0, Math.PI*2); ctx.fill(); }
+        if(this.atkAct > 0) { ctx.fillStyle = 'rgba(255,255,255,0.8)'; let hx = this.x + (this.atkDirY===0 ? (this.dir===1?this.w:-30) : 5); let hy = this.y + (this.atkDirY===-1 ? -25 : (this.atkDirY===1 ? 30 : 10)); ctx.fillRect(hx, hy, 30, 30); }
+        if(this.specCool > 30 && this.char.spec === 'punch') { ctx.fillStyle = (Math.floor(Date.now()/50)%2===0) ? 'red' : 'yellow'; ctx.fillRect(this.x, this.y, this.w, this.h); }
+        else { ctx.fillStyle = this.char.color; ctx.fillRect(this.x, this.y, this.w, this.h); }
+        ctx.font = "25px Arial"; ctx.fillText(this.char.emoji, this.x + 5, this.y + 30);
+    }
+}
+
+function spawnParts(x,y,c,n) { for(let i=0; i<n; i++) parts.push({x:x, y:y, vx:(Math.random()-0.5)*10, vy:(Math.random()-0.5)*10, l:20, c:c}); }
+function openCSS(mode) { gameMode = mode; storyStage = 0; p1Choosing = true; document.getElementById('main-menu').classList.add('hidden'); document.getElementById('css-menu').classList.remove('hidden'); drawCSS(); }
+function drawCSS() {
+    const grid = document.getElementById('char-grid');
+    document.getElementById('css-title').innerText = gameMode==='story'?'ELIGE TU HÉROE':(p1Choosing?'P1 SELECCIONA':'P2 SELECCIONA');
+    grid.innerHTML = '';
+    chars.forEach((c, i) => {
+        let btn = document.createElement('div'); btn.className = 'char-card'; btn.innerHTML = `${c.emoji}<br><small style="font-size:12px">${c.name}</small>`;
+        btn.onclick = () => { if(gameMode === 'story') { p1Sel = i; startFight(); } else if(p1Choosing) { p1Sel = i; p1Choosing = false; drawCSS(); } else { p2Sel = i; startFight(); } };
+        grid.appendChild(btn);
+    });
+}
+function startFight() {
+    document.getElementById('css-menu').classList.add('hidden'); document.getElementById('result-menu').classList.add('hidden'); document.getElementById('stats').classList.remove('hidden');
+    if(gameMode === 'vs_time') { document.getElementById('timer-hud').classList.remove('hidden'); timer = 60; }
+    if(gameMode === 'story') p2Sel = storyStage;
+    p1 = new Player(300, 200, 1, p1Sel, false); p2 = new Player(500, 200, 2, p2Sel, gameMode==='story');
+    projs = []; parts = []; state = 'fight'; paused = false; frameCount = 0;
+    updHUD(); requestAnimationFrame(loop);
+}
+function updHUD() {
+    document.getElementById('p1-name').innerText = p1.char.name; document.getElementById('p1-dmg').innerText = p1.damage + '%';
+    document.getElementById('p2-name').innerText = p2.isCPU ? p2.char.name+'(CPU)' : p2.char.name; document.getElementById('p2-dmg').innerText = p2.damage + '%';
+    if(gameMode === 'vs_time') { document.getElementById('p1-stocks').innerText = `Kills: ${p1.kills}`; document.getElementById('p2-stocks').innerText = `Kills: ${p2.kills}`; }
+    else { document.getElementById('p1-stocks').innerText = '🔴'.repeat(Math.max(0, p1.stocks)); document.getElementById('p2-stocks').innerText = '🔵'.repeat(Math.max(0, p2.stocks)); }
+}
+function endGame(winner) {
+    state = 'end'; document.getElementById('stats').classList.add('hidden'); document.getElementById('timer-hud').classList.add('hidden'); document.getElementById('result-menu').classList.remove('hidden');
+    let t = document.getElementById('result-text'), nb = document.getElementById('next-btn');
+    if(gameMode === 'story' && p1.stocks > 0) { if(storyStage < chars.length-1) { t.innerText = "¡ETAPA SUPERADA!"; nb.classList.remove('hidden'); } else t.innerText = "¡CAMPEÓN!"; }
+    else t.innerText = `¡${winner} GANA!`;
+}
+function nextStoryStage() { storyStage++; startFight(); }
+function resetToMenu() { document.getElementById('result-menu').classList.add('hidden'); document.getElementById('main-menu').classList.remove('hidden'); state = 'menu'; }
+
+window.onkeydown = (e) => { let k = e.key.toLowerCase(); keys[k] = true; if(k === 'p' || k === 'escape') { paused = !paused; document.getElementById('pause-screen').classList.toggle('hidden', !paused); } };
+window.onkeyup = (e) => { let k = e.key.toLowerCase(); keys[k] = false; if(k==='l' && p1.char.spec==='charge' && p1.charging>0) p1.special(p2); if(k==='y' && !p2.isCPU && p2.char.spec==='charge' && p2.charging>0) p2.special(p1); };
+
+function loop() {
+    if(state !== 'fight') return;
+    if(paused) { requestAnimationFrame(loop); return; }
+    frameCount++;
+    if(gameMode === 'vs_time' && frameCount % 60 === 0) { timer--; document.getElementById('time-left').innerText = timer; if(timer <= 0) endGame(p1.kills > p2.kills ? p1.char.name : p2.char.name); }
+    ctx.fillStyle = '#1a1a2e'; ctx.fillRect(0, 0, 800, 600);
+    platforms.forEach(p => { ctx.fillStyle = p.type==='solid' ? '#555' : '#8c7ae6'; ctx.fillRect(p.x, p.y, p.w, p.h); });
+
+    if(keys['arrowleft']) { p1.vx -= 1.5; p1.dir = -1; } if(keys['arrowright']) { p1.vx += 1.5; p1.dir = 1; }
+    if(keys['arrowup'] && p1.grounded) p1.vy = -16;
+    if(keys['k']) p1.attack(p2, keys['arrowup'] ? -1 : (keys['arrowdown'] ? 1 : 0));
+    if(keys['l']) { if(p1.char.spec==='charge') p1.charging = Math.min(30, p1.charging+1); else p1.special(p2); }
+
+    if(!p2.isCPU) {
+        if(keys['a']) { p2.vx -= 1.5; p2.dir = -1; } if(keys['d']) { p2.vx += 1.5; p2.dir = 1; }
+        if(keys['w'] && p2.grounded) p2.vy = -16;
+        if(keys['t']) p2.attack(p1, keys['w'] ? -1 : (keys['s'] ? 1 : 0));
+        if(keys['y']) { if(p2.char.spec==='charge') p2.charging = Math.min(30, p2.charging+1); else p2.special(p1); }
+    }
+    p1.update(p2); p2.update(p1);
+    for(let i=projs.length-1; i>=0; i--) {
+        let pr = projs[i]; pr.update(pr.owner===1?p2:p1); let target = pr.owner===1 ? p2 : p1;
+        if(pr.x < target.x+target.w && pr.x+pr.w > target.x && pr.y < target.y+target.h && pr.y+pr.h > target.y) {
+            target.damage += pr.damage; target.vx = (target.x > pr.x ? 1 : -1) * (5 + target.damage*0.1); target.vy = -4; spawnParts(pr.x, pr.y, '#fff', 10); updHUD(); projs.splice(i, 1); continue;
+        }
+        if(pr.life <= 0) projs.splice(i, 1); else pr.draw();
+    }
+    for(let i=parts.length-1; i>=0; i--) { let pt = parts[i]; pt.x+=pt.vx; pt.y+=pt.vy; pt.l--; ctx.fillStyle = pt.c; ctx.fillRect(pt.x, pt.y, 4, 4); if(pt.l <= 0) parts.splice(i, 1); }
+    p1.draw(); p2.draw();
+    requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html> 
