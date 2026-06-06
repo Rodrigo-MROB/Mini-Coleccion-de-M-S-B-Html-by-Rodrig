@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -36,9 +36,26 @@
     <div id="main-menu" class="menu">
         <h1 style="color:#ff4757; font-size:40px;">🔥 MINI SMASH BLAST 2 🔥</h1>
         <button onclick="document.getElementById('main-menu').classList.add('hidden'); document.getElementById('diff-menu').classList.remove('hidden');">HISTORIA VS CPU 👑</button>
-        <button onclick="startVSMode('vs_stock')">P1 VS P2 (VIDAS) 💀</button>
-        <button onclick="startVSMode('vs_time')">P1 VS P2 (TIEMPO) ⏱️</button>
+        <button onclick="document.getElementById('main-menu').classList.add('hidden'); document.getElementById('stock-menu').classList.remove('hidden');">P1 VS P2 (VIDAS) 💀</button>
+        <button onclick="document.getElementById('main-menu').classList.add('hidden'); document.getElementById('time-menu').classList.remove('hidden');">P1 VS P2 (TIEMPO) ⏱️</button>
         <button onclick="document.getElementById('main-menu').classList.add('hidden'); document.getElementById('inst-menu').classList.remove('hidden');" style="background:#2e86de; margin-top:15px;">INSTRUCCIONES 📖</button>
+    </div>
+
+    <!-- Nuevos menús de opciones -->
+    <div id="stock-menu" class="menu hidden">
+        <h2 style="color:#ff4757;">SELECCIONA LAS VIDAS</h2>
+        <button onclick="setRulesAndGo('vs_stock', 3)">3 VIDAS</button>
+        <button onclick="setRulesAndGo('vs_stock', 5)">5 VIDAS</button>
+        <button onclick="setRulesAndGo('vs_stock', 7)">7 VIDAS</button>
+        <button onclick="document.getElementById('stock-menu').classList.add('hidden'); document.getElementById('main-menu').classList.remove('hidden');" style="background:#555; margin-top:20px;">VOLVER</button>
+    </div>
+
+    <div id="time-menu" class="menu hidden">
+        <h2 style="color:#ff4757;">SELECCIONA EL TIEMPO</h2>
+        <button onclick="setRulesAndGo('vs_time', 60)">1 MINUTO</button>
+        <button onclick="setRulesAndGo('vs_time', 120)">2 MINUTOS</button>
+        <button onclick="setRulesAndGo('vs_time', 180)">3 MINUTOS</button>
+        <button onclick="document.getElementById('time-menu').classList.add('hidden'); document.getElementById('main-menu').classList.remove('hidden');" style="background:#555; margin-top:20px;">VOLVER</button>
     </div>
 
     <div id="inst-menu" class="menu hidden">
@@ -125,6 +142,10 @@ let projs = [], parts = [], starKOs = [];
 let p1, p2, timer = 60, frameCount = 0;
 const keys = {}, keysPrev = {};
 
+// Nuevas variables para opciones custom
+let vsStockLimit = 3;
+let vsTimeLimit = 60;
+
 function updatePlatforms() {
     platforms = [];
     if(currentMap === 0) { 
@@ -148,11 +169,10 @@ function updatePlatforms() {
         let fy = 380 + mapOffset;
         if(fy < 600) platforms.push({x: 100, y: fy, w: 500, h: 20, type: 'solid'});
         
-        // Plataformas en forma de CRUZ
-        platforms.push({x: 300, y: 150, w: 100, h: 10, type: 'pass'}); // Arriba
-        platforms.push({x: 300, y: 300, w: 100, h: 10, type: 'pass'}); // Abajo
-        platforms.push({x: 100, y: 225, w: 100, h: 10, type: 'pass'}); // Izquierda
-        platforms.push({x: 500, y: 225, w: 100, h: 10, type: 'pass'}); // Derecha
+        platforms.push({x: 300, y: 150, w: 100, h: 10, type: 'pass'}); 
+        platforms.push({x: 300, y: 300, w: 100, h: 10, type: 'pass'}); 
+        platforms.push({x: 100, y: 225, w: 100, h: 10, type: 'pass'}); 
+        platforms.push({x: 500, y: 225, w: 100, h: 10, type: 'pass'}); 
     }
 }
 
@@ -161,6 +181,7 @@ class Proj {
         this.x = x; this.y = y; this.vx = vx; this.vy = vy;
         this.type = type; this.owner = owner;
         this.life = 120; this.w = 25; this.h = 25; this.damage = 10;
+        this.hasHit = false; // Parche para Búmeran
         
         if(type === 'trap') { this.emoji = '🍌'; this.vx=0; this.vy=0; this.life=300; }
         if(type === 'bounce') { this.emoji = '🔥'; }
@@ -180,7 +201,7 @@ class Proj {
         if(this.type === 'boomerang') {
             if(this.x < 0 || this.x > 700) this.life = Math.min(this.life, 130);
             if(this.life < 130) {
-                if(this.life > 110) { this.vx *= 0.8; this.vy *= 0.8; }
+                if(this.life > 110 && !this.hasHit) { this.vx *= 0.8; this.vy *= 0.8; }
                 else {
                     let ownerObj = this.owner === 1 ? p1 : p2;
                     let dx = (ownerObj.x+ownerObj.w/2) - this.x, dy = (ownerObj.y+ownerObj.h/2) - this.y;
@@ -222,12 +243,15 @@ class Player {
         this.x = x; this.y = y; this.oldY = y;
         this.id = id; this.char = chars[cIdx]; this.isCPU = isCPU;
         this.w = 40; this.h = 40; this.vx = 0; this.vy = 0;
-        this.damage = 0; this.stocks = gameMode==='vs_time' ? Infinity : 3; this.kills = 0;
+        this.damage = 0; 
+        this.stocks = gameMode==='vs_time' ? Infinity : (gameMode==='story' ? 3 : vsStockLimit); 
+        this.kills = 0;
         this.dir = id===1?1:-1; this.grounded = false;
         
         this.maxJumps = 2; this.jumps = 0;
         this.atkCool = 0; this.specCool = 0; this.atkAct = 0; this.atkDirY = 0;
         this.charging = 0; this.thunderAct = 0;
+        this.falconCharge = 0; // Temporizador para el golpe de Falcon
         
         this.shielding = false; this.shieldHP = 100; this.shieldBreakTimer = 0;
         this.crouching = false; this.rolling = 0; this.dropPlat = false;
@@ -241,6 +265,19 @@ class Player {
         if(this.specCool > 0) this.specCool--;
         if(this.atkAct > 0) this.atkAct--;
         
+        // Logica Parcheada Falcon Punch
+        if(this.falconCharge > 0) {
+            this.falconCharge--;
+            if(this.falconCharge === 0 && this.stocks > 0 && !this.starKOPending) {
+                this.atkAct = 12; 
+                this.atkDirY = 2; // ID para Falcon Punch Rojo
+                let hx = this.x + (this.dir===1 ? this.w : -50);
+                if(!opp.rolling && hx < opp.x+opp.w && hx+50 > opp.x && this.y < opp.y+opp.h && this.y+40 > opp.y) {
+                    this.hitOpp(opp, 22); 
+                }
+            }
+        }
+
         if(this.rolling > 0) {
             this.rolling--;
             if(this.grounded) {
@@ -368,18 +405,13 @@ class Player {
         
         let t = this.char.spec;
         
-        let isSpammer = ['Ness', 'Pikachu', 'Falcon'].includes(this.char.name);
+        // Parche: Se removió a Falcon de isSpammer para que cargue rápido
+        let isSpammer = ['Ness', 'Pikachu'].includes(this.char.name);
         this.specCool = isSpammer ? 90 : 30; 
         if(this.char.name === 'Fox') this.specCool = 8; 
 
         if(t === 'punch') {
-            setTimeout(() => {
-                if(this.stocks > 0 && !this.starKOPending) {
-                    this.atkAct = 8; this.atkDirY = 0;
-                    let hx = this.x + (this.dir===1?this.w:-40);
-                    if(!opp.rolling && hx < opp.x+opp.w && hx+40 > opp.x && this.y < opp.y+opp.h && this.y+40 > opp.y) this.hitOpp(opp, 20);
-                }
-            }, 300);
+            this.falconCharge = 20; // 20 frames de carga visual y tiempo
         } else if(t === 'thunder') {
             this.thunderAct = 15;
         } else if(t === 'charge') {
@@ -449,6 +481,9 @@ class Player {
             drawX += (Math.random() - 0.5) * 4;
             let pColor = (Math.floor(Date.now() / 100) % 3);
             ctx.fillStyle = pColor === 0 ? this.char.color : (pColor === 1 ? '#888' : '#222');
+        } else if(this.falconCharge > 0) {
+            // Parche Colores locos de Falcon Punch
+            ctx.fillStyle = `hsl(${Math.random() * 360}, 100%, 50%)`;
         } else {
             ctx.fillStyle = this.char.color;
         }
@@ -470,10 +505,17 @@ class Player {
         }
 
         if(this.atkAct > 0) {
-            ctx.fillStyle = 'rgba(255,255,255,0.8)';
-            let hx = drawX + (this.atkDirY===0 ? (this.dir===1?this.w:-30) : 5);
-            let hy = this.y + (this.atkDirY===-1 ? -25 : (this.atkDirY===1 ? 30 : 10));
-            ctx.fillRect(hx | 0, hy | 0, this.atkDirY===0?30:30, this.atkDirY===0?20:30);
+            if(this.atkDirY === 2) {
+                // Dibujar Falcon Punch
+                ctx.fillStyle = 'red';
+                let hx = drawX + (this.dir===1 ? this.w : -50);
+                ctx.fillRect(hx | 0, (this.y + 10) | 0, 50, 25);
+            } else {
+                ctx.fillStyle = 'rgba(255,255,255,0.8)';
+                let hx = drawX + (this.atkDirY===0 ? (this.dir===1?this.w:-30) : 5);
+                let hy = this.y + (this.atkDirY===-1 ? -25 : (this.atkDirY===1 ? 30 : 10));
+                ctx.fillRect(hx | 0, hy | 0, this.atkDirY===0?30:30, this.atkDirY===0?20:30);
+            }
         }
 
         if(this.thunderAct > 0) {
@@ -490,6 +532,14 @@ class Player {
 function spawnParts(x,y,c,n) {
     if(parts.length > 20) parts.splice(0, n);
     for(let i=0; i<n; i++) parts.push({x:x, y:y, vx:(Math.random()-0.5)*10, vy:(Math.random()-0.5)*10, l:15, c:c});
+}
+
+function setRulesAndGo(mode, val) {
+    if(mode === 'vs_stock') vsStockLimit = val;
+    if(mode === 'vs_time') vsTimeLimit = val;
+    document.getElementById('stock-menu').classList.add('hidden');
+    document.getElementById('time-menu').classList.add('hidden');
+    startVSMode(mode);
 }
 
 function startVSMode(mode) {
@@ -547,7 +597,7 @@ function startFight() {
     document.getElementById('score-hud').classList.toggle('hidden', gameMode !== 'story');
     document.getElementById('stage-hud').classList.toggle('hidden', gameMode !== 'story');
     
-    if(gameMode === 'vs_time') timer = 60;
+    if(gameMode === 'vs_time') timer = vsTimeLimit; // Parche de limite de tiempo custom
     if(gameMode === 'story') { p2Sel = storyStage; document.getElementById('stage-num').innerText = storyStage + 1; }
 
     mapPhase = 0; mapOffset = 0;
@@ -707,7 +757,7 @@ function loop() {
 
     p1.update(p2); p2.update(p1);
     
-    // Proyectiles
+    // Proyectiles Parcheados
     for(let i=projs.length-1; i>=0; i--) {
         let pr = projs[i]; pr.update(pr.owner===1?p2:p1);
         let target = pr.owner===1 ? p2 : p1;
@@ -722,8 +772,17 @@ function loop() {
                 continue;
             }
             
-            ownerPlayer.hitOpp(target, pr.damage, pr.type); 
-            if(pr.type !== 'boomerang') { projs.splice(i, 1); continue; }
+            if(pr.type === 'boomerang') {
+                if(!pr.hasHit) {
+                    ownerPlayer.hitOpp(target, pr.damage, pr.type);
+                    pr.hasHit = true; // Solo pega 1 vez
+                    pr.life = Math.min(pr.life, 129); // Retorna automático al golpear
+                }
+            } else {
+                ownerPlayer.hitOpp(target, pr.damage, pr.type); 
+                projs.splice(i, 1);
+            }
+            continue;
         }
         if(pr.life <= 0) { projs.splice(i, 1); continue; }
         pr.draw();
